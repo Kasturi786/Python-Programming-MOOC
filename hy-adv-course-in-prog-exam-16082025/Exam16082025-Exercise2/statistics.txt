@@ -1,0 +1,2 @@
+Name;Competition category;Combined weight;Biggest legal fish
+Michelangelo;Salmon ice fishing;494;('rainbow trout', 494)

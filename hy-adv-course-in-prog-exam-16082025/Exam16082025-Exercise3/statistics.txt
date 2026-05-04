@@ -1,0 +1,4 @@
+Owl;Salmon ice fishing;1986;('rainbow trout', 1986)
+Owl;Salmon ice fishing;1515;('rainbow trout', 1515)
+Owl;Salmon ice fishing;2391;('trout', 1488)
+Owl;Salmon ice fishing;1520;('rainbow trout', 1520)

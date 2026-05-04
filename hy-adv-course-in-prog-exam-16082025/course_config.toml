@@ -1,0 +1,13 @@
+course = "hy-adv-course-in-prog-exam-16082025"
+
+[exercises.Exam16082025-Exercise1]
+id = 296941
+checksum = "bab3dfdb65c3adba307378f88eafd93e"
+
+[exercises.Exam16082025-Exercise2]
+id = 296943
+checksum = "8411fa3972c2820ce6799d7f7382f0b4"
+
+[exercises.Exam16082025-Exercise3]
+id = 296942
+checksum = "33e13c2cf7d8f9181aac6bc79bc921d7"
