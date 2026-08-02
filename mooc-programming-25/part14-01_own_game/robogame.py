@@ -1,41 +1,128 @@
+import os
+import sys
+from typing import Dict, List
+
 import pygame
+
+from entities import Coin, Door, Monster, Robot
+from spawners import CoinSpawn, DoorSpawn, MonsterSpawn
  
 class RobotGame:
     def __init__(self):
         pygame.init()
-        self.window_height = 1080
-        self.window_width = 1920
-        self.window = pygame.display.set_mode((self.window_width, self.window_height))
+        self.window_height: int = 600
+        self.window_width: int = 800
+        self.window: pygame.Surface = pygame.display.set_mode((self.window_width, self.window_height))
         pygame.display.set_caption("Robot Game")
+
+        self.images: Dict[str, pygame.Surface] = {}
         self.load_images()
-        self.robot = Robot(
-            self.window_width // 2,
-            self.window_height - self.images["robot"].get_height(),
-            self.images["robot"],
+
+        robot_image = self.images["robot"]
+        robot_width = robot_image.get_width()
+        robot_height = robot_image.get_height()
+
+        robot_x = max(0, min(self.window_width // 2, self.window_width - robot_width))
+        robot_y = max(0, min(self.window_height - robot_height - 10, self.window_height - robot_height))
+
+        self.robot: Robot = Robot(
+            robot_x,
+            robot_y,
+            robot_image,
             self.window
         )
-        self.coins = []
-        self.monsters = []
-        self.doors = []
-        self.spawn_coins = CoinSpawn()
-        self.spawn_monsters = MonsterSpawn()
-        self.spawn_doors = DoorSpawn()
-        self.score = 0
-        self.health = 3
-        self.total_coins = 100
-        self.total_health = 3
-        self.font = pygame.font.SysFont('Arial', 30)
+        # Debug info: print robot initial position and image size
+        try:
+            print(
+                f"Robot image size: {self.images['robot'].get_width()}x{self.images['robot'].get_height()}, initial pos=({self.robot.x},{self.robot.y})"
+            )
+        except Exception:
+            print("Robot created but image info unavailable.")
+
+        self.coins: List[Coin] = []
+        self.monsters: List[Monster] = []
+        self.doors: List[Door] = []
+
+        self.spawn_coins: CoinSpawn = CoinSpawn()
+        self.spawn_monsters: MonsterSpawn = MonsterSpawn()
+        self.spawn_doors: DoorSpawn = DoorSpawn()
+
+        self.score: int = 0
+        self.health: int = 3
+        self.total_coins: int = 3
+        self.total_health: int = 3
+        self.font: pygame.font.Font = pygame.font.SysFont("Arial", 30)
+        self.clock = pygame.time.Clock()
+        self.auto_follow: bool = False
+
         self.main_loop()
  
     def load_images(self):
-        self.images = {}
+        base_dir = os.path.dirname(__file__)
+        assets_dir = os.path.join(base_dir, "assets")
         for name in ["door", "coin", "robot", "monster"]:
+            loaded = None
+            # try assets/ first
+            asset_path = os.path.join(assets_dir, f"{name}.png")
             try:
-                self.images[name] = pygame.image.load(f"{name}.png")
-            except FileNotFoundError:
-                print(f"Error: Could not load image {name}.png")
-                pygame.quit()
-                exit()
+                if os.path.exists(asset_path):
+                    loaded = pygame.image.load(asset_path)
+                else:
+                    # fallback to project root next to script
+                    local_path = os.path.join(base_dir, f"{name}.png")
+                    if os.path.exists(local_path):
+                        loaded = pygame.image.load(local_path)
+            except pygame.error:
+                loaded = None
+
+            if loaded:
+                loaded = loaded.convert_alpha()
+                if name == "robot" and (
+                    loaded.get_width() < 16
+                    or loaded.get_height() < 16
+                    or not self._surface_has_visible_pixels(loaded)
+                ):
+                    print(
+                        f"Warning: robot asset is too small or transparent; using visible placeholder."
+                    )
+                    loaded = None
+                elif not self._surface_has_visible_pixels(loaded):
+                    print(f"Warning: asset for '{name}' has no visible pixels; using placeholder.")
+                    loaded = None
+
+            if loaded:
+                self.images[name] = loaded
+                continue
+
+            if name == "robot":
+                print("Using robot placeholder sprite.")
+            elif loaded is None:
+                print(f"Warning: asset for '{name}' not found; using placeholder.")
+
+            self.images[name] = self._create_placeholder(name)
+
+    def _surface_has_visible_pixels(self, surface: pygame.Surface) -> bool:
+        if surface.get_bitsize() < 8:
+            return True
+        for x in range(surface.get_width()):
+            for y in range(surface.get_height()):
+                if surface.get_at((x, y)).a != 0:
+                    return True
+        return False
+
+    def _create_placeholder(self, name: str) -> pygame.Surface:
+        placeholder = pygame.Surface((64, 64), pygame.SRCALPHA)
+        color = (0, 100, 0, 255) if name == "robot" else (150, 150, 150, 255)
+        placeholder.fill(color)
+        try:
+            font = pygame.font.SysFont("Arial", 14)
+            text = font.render(name, True, (255, 255, 255))
+            tx = (placeholder.get_width() - text.get_width()) // 2
+            ty = (placeholder.get_height() - text.get_height()) // 2
+            placeholder.blit(text, (tx, ty))
+        except Exception:
+            pass
+        return placeholder
  
     def main_loop(self):
         while True:
@@ -47,12 +134,16 @@ class RobotGame:
     def check_events(self):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                exit()
+                sys.exit(0)
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_LEFT:
                     self.robot.set_movement("left", True)
                 if event.key == pygame.K_RIGHT:
                     self.robot.set_movement("right", True)
+                if event.key == pygame.K_f:
+                    # toggle auto-follow mode
+                    self.auto_follow = not getattr(self, "auto_follow", False)
+                    print(f"Auto-follow {'ON' if self.auto_follow else 'OFF'}")
             elif event.type == pygame.KEYUP:
                 if event.key == pygame.K_LEFT:
                     self.robot.set_movement("left", False)
@@ -102,6 +193,22 @@ class RobotGame:
         self.spawn_coins.update()
         self.spawn_monsters.update()
         self.spawn_doors.update()
+        # Auto-follow logic: move robot toward nearest falling coin when enabled
+        if getattr(self, "auto_follow", False) and self.coins:
+            # choose the coin closest to the bottom (largest y)
+            target_coin = max(self.coins, key=lambda c: c.y)
+            robot_center = self.robot.x + self.images["robot"].get_width() / 2
+            coin_center = target_coin.x + target_coin.image.get_width() / 2
+            # small deadzone to avoid jitter
+            if coin_center < robot_center - 5:
+                self.robot.set_movement("left", True)
+                self.robot.set_movement("right", False)
+            elif coin_center > robot_center + 5:
+                self.robot.set_movement("right", True)
+                self.robot.set_movement("left", False)
+            else:
+                self.robot.set_movement("left", False)
+                self.robot.set_movement("right", False)
         self.robot.update()
  
         self.coins = [coin for coin in self.coins if coin.y < self.window_height]
@@ -143,7 +250,7 @@ class RobotGame:
                 self.doors.remove(door)
  
     def draw_window(self):
-        self.window.fill((230, 230, 230))
+        self.window.fill((255, 255, 255))
         self.draw_objects()
         coin_text = self.font.render(f"{self.score} / {self.total_coins}", True, (0, 0, 0))
         self.window.blit(self.images['coin'], (self.window.get_width() - 180, 19))
@@ -152,15 +259,16 @@ class RobotGame:
         self.window.blit(self.images['door'], (self.window.get_width() - 184, 65))
         self.window.blit(door_text, (self.window_width - door_text.get_width() - 37, 83))
         pygame.display.flip()
+        self.clock.tick(60)
  
     def draw_objects(self):
         self.robot.draw(self.window)
         for coin in self.coins:
             coin.draw(self.window)
         for monster in self.monsters:
-            monster.draw()
+            monster.draw(self.window)
         for door in self.doors:
-            door.draw()
+            door.draw(self.window)
  
     def show_popup(self, message):
         popup_font = pygame.font.SysFont('Arial', 50)
@@ -174,14 +282,23 @@ class RobotGame:
         text_rect = text.get_rect(center=(300, 100))
         popup_surface.blit(text, text_rect)
  
-        pygame.draw.rect(popup_surface, (100, 100, 100), (200, 180, 200, 60))
-        button_text = button_font.render("Quit", True, (255, 255, 255))
-        button_rect = button_text.get_rect(center=(300, 210))
-        popup_surface.blit(button_text, button_rect)
- 
+        quit_button_rect = pygame.Rect(120, 180, 160, 60)
+        start_button_rect = pygame.Rect(320, 180, 160, 60)
+
+        pygame.draw.rect(popup_surface, (100, 100, 100), quit_button_rect)
+        pygame.draw.rect(popup_surface, (60, 140, 60), start_button_rect)
+
+        quit_text = button_font.render("Quit", True, (255, 255, 255))
+        quit_text_rect = quit_text.get_rect(center=quit_button_rect.center)
+        popup_surface.blit(quit_text, quit_text_rect)
+
+        start_text = button_font.render("Start", True, (255, 255, 255))
+        start_text_rect = start_text.get_rect(center=start_button_rect.center)
+        popup_surface.blit(start_text, start_text_rect)
+
         self.window.blit(popup_surface, popup_rect)
         pygame.display.flip()
- 
+
         waiting = True
         while waiting:
             for event in pygame.event.get():
@@ -190,191 +307,33 @@ class RobotGame:
                     exit()
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     mouse_pos = pygame.mouse.get_pos()
-                    if popup_rect.collidepoint(mouse_pos):
-                        x, y = mouse_pos[0] - popup_rect.left, mouse_pos[1] - popup_rect.top
-                        if 200 <= x <= 400 and 180 <= y <= 240:
-                            waiting = False
-                elif event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_RETURN or event.key == pygame.K_ESCAPE:
+                    local_mouse_pos = (mouse_pos[0] - popup_rect.left, mouse_pos[1] - popup_rect.top)
+                    if quit_button_rect.collidepoint(local_mouse_pos):
+                        pygame.quit()
+                        exit()
+                    if start_button_rect.collidepoint(local_mouse_pos):
                         waiting = False
- 
-        pygame.quit()
-        exit()
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_RETURN:
+                        waiting = False
+                    elif event.key == pygame.K_ESCAPE:
+                        pygame.quit()
+                        exit()
+
+        self.score = 0
+        self.health = self.total_health
+        self.coins.clear()
+        self.monsters.clear()
+        self.doors.clear()
+        self.spawn_coins = CoinSpawn()
+        self.spawn_monsters = MonsterSpawn()
+        self.spawn_doors = DoorSpawn()
+        self.robot.x = max(0, min(self.window_width // 2, self.window_width - self.images["robot"].get_width()))
+        self.robot.y = max(0, min(self.window_height - self.images["robot"].get_height() - 10, self.window_height - self.images["robot"].get_height()))
         
-class Robot:
-    def __init__(self, x, y, image, window):
-        self.x = x
-        self.y = y
-        self.image = image
-        self.to_left = False
-        self.to_right = False
-        self.window = window
- 
-    def set_movement(self, direction, is_pressed):
-        if direction == "left":
-            self.to_left = is_pressed
-        if direction == "right":
-            self.to_right = is_pressed
- 
-    def update(self):
-        if self.to_left and self.x > 0:
-            self.x -= 1.5
-        if self.to_right and self.x < self.window.get_width() - self.image.get_width():
-            self.x += 1.5
- 
-    def draw(self, surface):
-        surface.blit(self.image, (self.x, self.y))
-    
-    def get_rect(self):
-        return pygame.Rect(self.x, self.y, self.image.get_width(), self.image.get_height())
- 
- 
-    @property
-    def get_position(self):
-        return self.x, self.y
-    
-class Coin:
-    def __init__(self, x, y, image, window):
-        self.x = x
-        self.y = y
-        self.image = image
-        self.velocity = 0.3
-        self.window = window
- 
-    def draw(self, surface):
-        surface.blit(self.image, (self.x, self.y))
- 
-    def update(self):
-        self.y += self.velocity
- 
-    def get_rect(self):
-        return pygame.Rect(self.x, self.y, self.image.get_width(), self.image.get_height())
- 
-class Monster:
-    def __init__(self, x, y, image, window):
-        self.x = x
-        self.y = y
-        self.image = image
-        self.window = window
-        self.speed = 0.35
- 
-    def update(self):
-        self.y += self.speed
- 
-    def draw(self):
-        self.window.blit(self.image, (self.x, self.y))
- 
-    def get_rect(self):
-        return pygame.Rect(self.x, self.y, self.image.get_width(), self.image.get_height())
-    
-class Door:
-    def __init__(self, x, y, image, window):
-        self.x = x
-        self.y = y
-        self.image = image
-        self.window = window
-        self.speed = 0.4
- 
-    def update(self):
-        self.y += self.speed
- 
-    def draw(self):
-        self.window.blit(self.image, (self.x, self.y))
- 
-    def get_rect(self):
-        return pygame.Rect(self.x, self.y, self.image.get_width(), self.image.get_height())
- 
-class Spawn:
-    def __init__(self, spawn_interval=500, min_spawn_interval=300):
-        self.spawn_counter = 0
-        self.spawn_interval = spawn_interval
-        self.min_spawn_interval = min_spawn_interval
-        self.spawn_position = 0
- 
-    def update(self):
-        self.spawn_counter += 1
- 
-class CoinSpawn(Spawn):
-    def __init__(self):
-        super().__init__(spawn_interval=1200, min_spawn_interval=600)
-        self.spawn_position = 0
- 
-    def generate(self, window, image, robot, **kwargs):
-        if self.spawn_counter >= self.spawn_interval:
-            self.spawn_interval = max(
-                self.min_spawn_interval,
-                self.spawn_interval - 5
-            )
-            self.spawn_counter = 0
- 
-            self.spawn_position = (self.spawn_position * 3 + robot.x + 150) % (window.get_width() - image.get_width())
- 
-            return self._create_object(
-                self.spawn_position,
-                0,
-                image,
-                window,
-                **kwargs
-            )
-        return None
- 
-    def _create_object(self, x, y, image, window):
-        return Coin(x, y, image, window)
- 
-class MonsterSpawn(Spawn):
-    def __init__(self):
-        super().__init__(spawn_interval=1600, min_spawn_interval=800)
-        self.spawn_position = 300
- 
-    def generate(self, window, image, robot, **kwargs):
-        if self.spawn_counter >= self.spawn_interval:
-            self.spawn_interval = max(
-                self.min_spawn_interval,
-                self.spawn_interval - 100
-            )
-            self.spawn_counter = 0
- 
-            self.spawn_position = (self.spawn_position * 2 + robot.x + 200) % (window.get_width() - image.get_width())
- 
-            return self._create_object(
-                self.spawn_position,
-                0,
-                image,
-                window,
-                **kwargs
-            )
-        return None
- 
-    def _create_object(self, x, y, image, window):
-        return Monster(x, y, image, window)
- 
-class DoorSpawn(Spawn):
-    def __init__(self):
-        super().__init__(spawn_interval=20000, min_spawn_interval=15000)
-        self.spawn_position = 0
- 
-    def generate(self, window, image, robot, **kwargs):
-        if self.spawn_counter >= self.spawn_interval:
-            self.spawn_interval = max(
-                self.min_spawn_interval,
-                self.spawn_interval - 200
-            )
-            self.spawn_counter = 0
- 
-            self.spawn_position = (self.spawn_position * 2 + robot.x + 250) % (window.get_width() - image.get_width())
- 
-            return self._create_object(
-                self.spawn_position,
-                0,
-                image,
-                window,
-                **kwargs
-            )
-        return None
- 
-    def _create_object(self, x, y, image, window):
-        return Door(x, y, image, window)
- 
- 
-if __name__ == "__main__":
+def main() -> None:
     RobotGame()
+
+
+if __name__ == "__main__":
+    main()
